@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClassFlow V1.1 实施成果演示（Week 15）</title>
+<style>
+  body{font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;margin:24px;color:#123}
+  h1{font-size:22px;color:#0B4A5E} h2{font-size:17px;margin-top:24px;color:#0B4A5E}
+  textarea{width:100%;min-height:130px;font-family:Consolas,monospace;padding:8px;box-sizing:border-box}
+  button{min-height:40px;min-width:96px;margin:8px 8px 8px 0;padding:0 14px;background:#0F6E8C;color:#fff;border:0;border-radius:8px;cursor:pointer}
+  button.ghost{background:#fff;color:#0F6E8C;border:1px solid #0F6E8C}
+  pre{background:#F4F8FA;border:1px solid #D8E4EA;border-radius:8px;padding:12px;white-space:pre-wrap;max-height:320px;overflow:auto}
+  .warn{background:#fff1f0;padding:8px;border-radius:6px}
+  .ok{background:#e7f4f0;padding:8px;border-radius:6px}
+</style>
+</head>
+<body>
+<h1>ClassFlow V1.1 实施成果演示（Week 15 · A1 + A5）</h1>
+<p>本页直接加载改造后的 <code>classflow.js</code>、原版 <code>classflow-cloud.js</code> 与新增 <code>classflow-enhance.js</code>。
+所有操作只在本机内存 / 浏览器本地进行，<b>不写线上生产数据、不提交任何 PAT</b>。</p>
+
+<h2>1. A1 名单导入健壮性</h2>
+<textarea id="roster">学号,姓名,专业
+20240001,张三,计算机
+20240001,李四,档案学
+abc123,王五,图书情报
+20240004,赵六,</textarea>
+<br>
+<button type="button" id="btnValidate">解析并校验</button>
+<button type="button" class="ghost" id="btnReset">恢复样例</button>
+<pre id="outValidate">等待操作…</pre>
+
+<h2>2. A5 课堂数据入仓（dryRun 预览）</h2>
+<button type="button" id="btnArchive">生成 7 类归档文件预览</button>
+<button type="button" class="ghost" id="btnStats">统计示例</button>
+<pre id="outArchive">等待操作…</pre>
+
+<!-- 加载顺序：云端 SDK 接口 → 改造后的主脚本 → 增强模块 -->
+<script src="classflow-cloud.js"></script>
+<script src="classflow.js"></script>
+<script src="classflow-enhance.js"></script>
+<script>
+  var sample = document.getElementById("roster").value;
+  document.getElementById("btnReset").onclick = function(){ document.getElementById("roster").value = sample; };
+  document.getElementById("btnValidate").onclick = function(){
+    try {
+      var parsed = window.ClassFlow.parseText(document.getElementById("roster").value);
+      var mapping = window.ClassFlow.guessMapping(parsed);
+      var v = window.ClassFlowEnhance.validateRoster(parsed.rows, mapping, parsed.hasHeader ? 2 : 1);
+      var lines = ["列映射：" + JSON.stringify(mapping),
+                   "汇总：成功 " + v.summary.成功 + " 行 / 跳过 " + v.summary.跳过 + " 行",
+                   "问题明细："];
+      v.issues.forEach(function(x){ lines.push("  第" + x.row + "行 [" + x.field + "] " + x.reason + "（" + x.action + "）"); });
+      lines.push("有效行：" + JSON.stringify(v.validRows));
+      document.getElementById("outValidate").className = "ok";
+      document.getElementById("outValidate").textContent = lines.join("\n");
+    } catch(e) {
+      document.getElementById("outValidate").className = "warn";
+      document.getElementById("outValidate").textContent = "解析失败：" + e.message;
+    }
+  };
+  document.getElementById("btnArchive").onclick = function(){
+    var ctx = {
+      room:"TEST-ISAD-01", date:"2026-12-18", course:"信息系统分析与设计",
+      roster:[{序号:1,学号:"20240001",姓名:"张三",专业:"计算机",状态:"正常",备注:"",更新时间:"2026-12-18 10:00"},
+              {序号:2,学号:"20240002",姓名:"李四",专业:"未填写",状态:"请假",备注:"病假",更新时间:"2026-12-18 10:01"}],
+      danmaku:[{id:1,content:"听懂了",nickname:"同学甲",visible:true,created_at:"2026-12-18 10:02"}],
+      questions:[{id:7,stem:"需求分析的核心产出？",options:'["需求规格","代码","测试报告","手册"]',answer_index:0,published:true,created_at:"2026-12-18 10:03"}],
+      answers:[{id:1,question_id:7,display_name:"同学乙",choice:0,created_at:"2026-12-18 10:04"}],
+      stats:[{question_id:7,answer_index:0,answers:[{choice:0},{choice:1}]}],
+      audit:[{action:"archive",result:"success",room:"TEST-ISAD-01"}]
+    };
+    window.ClassFlowEnhance.archiveClassData(ctx, window.ClassFlowEnhance.dryRunAdapter()).then(function(r){
+      document.getElementById("outArchive").className = "ok";
+      document.getElementById("outArchive").textContent =
+        "生成文件（dryRun，不写远端）：\n" + r.paths.join("\n") +
+        "\n\n--- roster.json 预览 ---\n" + r.files[r.paths[0]].slice(0, 600) +
+        "\n\n--- stats.csv 预览 ---\n" + r.files[r.paths[5]];
+    });
+  };
+  document.getElementById("btnStats").onclick = function(){
+    var s = window.ClassFlowEnhance.computeStats([{choice:0},{choice:0},{choice:1},{choice:3}], 0);
+    document.getElementById("outArchive").className = "ok";
+    document.getElementById("outArchive").textContent = "各选项人数：" + s.counts.join("/") + "\n占比：" + s.ratios.join("%/") + "%\n正确率：" + s.correctRate + "%\n空状态：" + s.empty;
+  };
+</script>
+</body>
+</html>
